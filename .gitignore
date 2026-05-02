@@ -24,6 +24,7 @@ frontend/node_modules/
 frontend/dist/
 
 memory_data/
+qdrant_local_data/
 wellnessagent/knowledgebase/store/
 *.db
 *.sqlite

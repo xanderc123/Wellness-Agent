@@ -26,6 +26,11 @@ except ImportError:
 
 logger = logging.getLogger(__name__)
 
+# 本地文件模式下共享 QdrantClient（同一路径只创建一个实例）
+_local_qdrant_clients: Dict[str, Any] = {}
+_local_qdrant_clients_lock = threading.Lock()
+
+
 class QdrantConnectionManager:
     """Qdrant连接管理器 - 防止重复连接和初始化"""
     _instances = {}  # key: (url, collection_name) -> QdrantVectorStore instance
@@ -144,7 +149,7 @@ class QdrantVectorStore:
                     timeout=self.timeout
                 )
                 logger.info(f"✅ 成功连接到Qdrant云服务: {self.url}")
-            elif self.url:
+            elif self.url and self.url.strip().lower() not in ("local", ""):
                 # 使用自定义URL（无API密钥）
                 self.client = QdrantClient(
                     url=self.url,
@@ -152,13 +157,15 @@ class QdrantVectorStore:
                 )
                 logger.info(f"✅ 成功连接到Qdrant服务: {self.url}")
             else:
-                # 使用本地服务（默认）
-                self.client = QdrantClient(
-                    host="localhost",
-                    port=6333,
-                    timeout=self.timeout
-                )
-                logger.info("✅ 成功连接到本地Qdrant服务: localhost:6333")
+                # 使用本地文件模式（无需 Docker/服务器）
+                # 同一路径共享同一个 QdrantClient 实例，避免锁冲突
+                local_path = os.path.abspath("./qdrant_local_data")
+                os.makedirs(local_path, exist_ok=True)
+                with _local_qdrant_clients_lock:
+                    if local_path not in _local_qdrant_clients:
+                        _local_qdrant_clients[local_path] = QdrantClient(path=local_path)
+                    self.client = _local_qdrant_clients[local_path]
+                logger.info(f"✅ 使用 Qdrant 本地文件模式: {local_path}")
             
             # 检查连接
             collections = self.client.get_collections()
